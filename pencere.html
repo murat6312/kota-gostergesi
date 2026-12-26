@@ -100,9 +100,9 @@ function liste(aralik) {
   const hepsi = D[aralik];
   const kutu = el('div');
   const ozet = el('div', 'satir ikincil');
-  const harcanan = 'Harcanan: ' + yuzde(hepsi.reduce((n, s) => n + s.puan, 0));
+  const harcanan = 'Haftalık kotadan harcanan: ' + yuzde(hepsi.reduce((n, s) => n + s.puan, 0));
   ozet.append(
-    el('span', '', aralik === 'hafta' ? 'Sayacın başlangıcı: ' + gunSaat.format(D.bas) : harcanan),
+    el('span', '', aralik === 'hafta' ? 'Son sıfırlanma: ' + gunSaat.format(D.bas) : harcanan),
     el('span', '', 'Hesaplandı: ' + saat.format(D.simdi)),
   );
   const ol = el('ol');
