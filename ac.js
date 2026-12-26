@@ -8,19 +8,16 @@ const { pathToFileURL } = require('url');
 const { hesapla } = require('./hesap');
 
 const veri = path.join(__dirname, 'veri');
-const sayfa = path.join(veri, 'kota.html');
-const kalip = fs.readFileSync(path.join(__dirname, 'pencere.html'), 'utf8');
+const sonuc = path.join(veri, 'durum.js');
 
+// Sayfa bu dosya ortaya çıkana kadar bekler; yarım hâli görünmesin diye adı en son konur.
 function yaz(durum) {
-  const gecici = sayfa + '.yeni';
-  fs.writeFileSync(gecici, kalip.replace('/*DURUM*/ null', () => JSON.stringify(durum).replace(/</g, '\\u003c')));
-  // Pencere tam o anda dosyayı okuyorsa kısa süre kilitli kalabilir.
-  fs.rmSync(sayfa, { force: true, maxRetries: 20, retryDelay: 50 });
-  fs.renameSync(gecici, sayfa);
+  fs.writeFileSync(sonuc + '.yeni', `goster(${JSON.stringify(durum)});\n`);
+  fs.renameSync(sonuc + '.yeni', sonuc);
 }
 
 function pencereAc() {
-  const adres = pathToFileURL(sayfa).href;
+  const adres = pathToFileURL(path.join(__dirname, 'pencere.html')).href;
   const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
     .map((k) => path.join(k || '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
     .find((y) => fs.existsSync(y));
@@ -29,7 +26,7 @@ function pencereAc() {
 }
 
 fs.mkdirSync(veri, { recursive: true });
-yaz(null);
+fs.rmSync(sonuc, { force: true });
 if (!process.argv.includes('--penceresiz')) pencereAc();
 try {
   yaz(

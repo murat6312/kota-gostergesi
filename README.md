@@ -10,7 +10,7 @@ Double-click the desktop icon, read the ranked list, close the window. It does n
 
 - **Weekly quota**: roughly how full it is and when it renews.
 - **Ranked list**: every chat with its share of the weekly quota and when it was last active. A green dot marks a chat that is running right now.
-- **Three ranges**: this week, last 24 hours, last 5 hours. All shares are in the same unit (percent of the weekly quota), so they can be compared.
+- **Three ranges**: this week, last 24 hours, last 5 hours. All shares are in the same unit (percent of the weekly quota) and all bars share one scale, so they can be compared.
 
 ## Install
 
@@ -31,7 +31,7 @@ flowchart LR
   B --> D["hesap.js"]
   E[("Chat logs")] --> D
   F[("Chat titles, quota history")] --> D
-  D --> G["veri/kota.html"]
+  D --> G["veri/durum.js"]
   G --> C
 ```
 
@@ -46,7 +46,7 @@ flowchart LR
 | `hesap.js` | Reads the logs and does the arithmetic |
 | `pencere.html` | The window itself (light and dark) |
 | `kur.ps1` | Creates the desktop shortcut |
-| `veri/` | Generated page and cache, not in git |
+| `veri/` | Result and cache, not in git |
 
 ## Limits
 

@@ -46,7 +46,11 @@ const KULLANIM = Buffer.from('"usage":{');
 const YANIT = Buffer.from('"type":"assistant"');
 const KULLANICI = Buffer.from('"type":"user"');
 
-const kisalt = (m) => (m.length <= 60 ? m : m.slice(0, 60).replace(/[\s.,:;]+\S*$/, '') + '…');
+// Uzun dosya yolunun yalnız son adı kalır.
+function kisalt(metin) {
+  const m = metin.replace(/[A-Za-z]:[\\/]\S*[\\/](?=\S)/g, '');
+  return m.length <= 60 ? m : m.slice(0, 60).replace(/[\s.,:;]+\S*$/, '') + '…';
+}
 
 function satirIsle(satir, dosya) {
   if (!dosya.ilk && satir.length < 1e6 && satir.includes(KULLANICI)) {
@@ -226,6 +230,7 @@ function hesapla({ kayitKok, uygulamaKok, araKayitYolu, simdi = Date.now() }) {
   const kota = kotaDurumu(olcumler, yanitlar, simdi);
   return {
     simdi,
+    bas: kota.bas,
     dolu: kota.dolu,
     yenilenme: kota.yenilenme,
     hafta: sirala(yanitlar, kota.bas, kota.puanDolar),

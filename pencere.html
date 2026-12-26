@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Kota</title>
-<link rel="icon" href="../kota.svg">
+<link rel="icon" href="kota.svg">
 <style>
   :root {
     color-scheme: light dark;
@@ -27,7 +27,7 @@
   .sayi small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--ikincil); }
   .metre { height: 8px; border-radius: 4px; background: var(--iz); margin-top: 8px; overflow: hidden; }
   .metre i { display: block; height: 100%; border-radius: 4px; }
-  .aralik { display: flex; background: var(--kutu); border-radius: 8px; padding: 3px; margin: 28px 0 8px; }
+  .aralik { display: flex; background: var(--kutu); border-radius: 8px; padding: 3px; margin: 28px 0 12px; }
   .aralik button {
     flex: 1; min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--ikincil);
     font: inherit; font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s;
@@ -39,13 +39,12 @@
   li { padding: 10px 0; border-bottom: 1px solid var(--cizgi); }
   li:last-child { border-bottom: 0; }
   .satir { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
-  .ad { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .ad { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pay { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
   li.ilk .ad, li.ilk .pay { font-size: 18px; line-height: 24px; font-weight: 600; }
   .olcek { display: flex; align-items: center; gap: 16px; min-height: 18px; margin-top: 4px; }
-  .yol { flex: 1; }
-  .olcek .ikincil { width: 108px; text-align: right; }
-  .cubuk { height: 8px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--cubuk); }
+  .olcek .ikincil { margin-left: auto; white-space: nowrap; }
+  .cubuk { height: 8px; min-width: 3px; max-width: calc(100% - 124px); border-radius: 0 4px 4px 0; background: var(--cubuk); }
   li.ilk .cubuk { background: var(--vurgu); }
   .simdi::before {
     content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
@@ -53,11 +52,16 @@
   }
   .not { border-top: 1px solid var(--cizgi); padding-top: 16px; margin-top: 8px; }
   .not p + p { margin-top: 6px; }
-  .bekle { padding: 40vh 0 0; text-align: center; }
+  .bekle { padding-top: 38vh; text-align: center; }
+  .bekle::before {
+    content: ""; display: block; width: 28px; height: 28px; margin: 0 auto 12px; border-radius: 50%;
+    border: 3px solid var(--iz); border-top-color: var(--vurgu); animation: don .9s linear infinite;
+  }
+  @keyframes don { to { transform: rotate(1turn); } }
 </style>
 <main id="kok"></main>
 <script>
-const D = /*DURUM*/ null;
+let D;
 const kok = document.getElementById('kok');
 const el = (ad, sinif, metin) => {
   const e = document.createElement(ad);
@@ -65,7 +69,9 @@ const el = (ad, sinif, metin) => {
   if (metin) e.textContent = metin;
   return e;
 };
-const yuzde = (n) => (n < 1 ? "%1'den az" : '%' + Math.round(n));
+const gunSaat = new Intl.DateTimeFormat('tr', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+const saat = new Intl.DateTimeFormat('tr', { hour: '2-digit', minute: '2-digit' });
+const yuzde = (n) => (n > 0 && n < 1 ? "%1'den az" : '%' + Math.round(n));
 
 function gecen(t) {
   const dk = Math.round((D.simdi - t) / 6e4);
@@ -74,42 +80,54 @@ function gecen(t) {
   return Math.round(dk / 1440) + ' gün önce';
 }
 
-function satir(s, enBuyuk, ilk) {
+// Çubuklar üstteki kota çubuğuyla aynı ölçektedir: tam genişlik, haftalık kotanın tamamı.
+function satir(s, ilk) {
   const li = el('li', ilk ? 'ilk' : '');
   const ust = el('div', 'satir');
   const ad = el('span', 'ad', s.ad);
   ad.title = s.ad;
   ust.append(ad, el('span', 'pay', yuzde(s.puan)));
   const cubuk = el('div', 'cubuk');
-  cubuk.style.width = (s.puan / enBuyuk) * 100 + '%';
-  const yol = el('div', 'yol');
-  yol.append(cubuk);
+  cubuk.style.width = s.puan + '%';
   const calisiyor = D.simdi - s.son < 3 * 6e4;
   const olcek = el('div', 'olcek');
-  olcek.append(yol, el('span', 'ikincil' + (calisiyor ? ' simdi' : ''), calisiyor ? 'çalışıyor' : s.son ? gecen(s.son) : ''));
+  olcek.append(cubuk, el('span', 'ikincil' + (calisiyor ? ' simdi' : ''), calisiyor ? 'çalışıyor' : s.son ? gecen(s.son) : ''));
   li.append(ust, olcek);
   return li;
 }
 
 function liste(aralik) {
   const hepsi = D[aralik];
+  const kutu = el('div');
+  const ozet = el('div', 'satir ikincil');
+  const harcanan = 'Harcanan: ' + yuzde(hepsi.reduce((n, s) => n + s.puan, 0));
+  ozet.append(
+    el('span', '', aralik === 'hafta' ? 'Sayacın başlangıcı: ' + gunSaat.format(D.bas) : harcanan),
+    el('span', '', 'Hesaplandı: ' + saat.format(D.simdi)),
+  );
   const ol = el('ol');
   // Yarım puanın altındakiler tek satırda toplanır; en üstteki her zaman görünür.
   const buyuk = hepsi.filter((s, i) => i === 0 || s.puan >= 0.5);
   const kucuk = hepsi.slice(buyuk.length);
-  if (!hepsi.length) return el('p', 'ikincil', 'Bu aralıkta kullanım yok.');
-  buyuk.forEach((s, i) => ol.append(satir(s, hepsi[0].puan, i === 0)));
+  if (!hepsi.length) ol.append(el('li', 'ikincil', 'Bu aralıkta kullanım yok.'));
+  buyuk.forEach((s, i) => ol.append(satir(s, i === 0)));
   if (kucuk.length) {
     const puan = kucuk.reduce((n, s) => n + s.puan, 0);
-    ol.append(satir({ ad: `Kalan ${kucuk.length} sohbet`, puan }, hepsi[0].puan));
+    ol.append(satir({ ad: `Kalan ${kucuk.length} sohbet`, puan }));
   }
-  return ol;
+  kutu.append(ozet, ol);
+  return kutu;
 }
 
-function goster() {
+function goster(durum) {
+  D = durum;
+  kok.replaceChildren();
+  if (D.hata) {
+    kok.append(el('h1', '', 'Hesaplanamadı'), el('p', 'ikincil', 'Bu yazıyı bir Claude sohbetine yapıştır: ' + D.hata));
+    return;
+  }
   const ust = el('div', 'ust');
-  const gun = new Intl.DateTimeFormat('tr', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
-  ust.append(el('h1', '', 'Haftalık kota'), el('span', 'ikincil', 'Yenilenme: ' + gun.format(D.yenilenme)));
+  ust.append(el('h1', '', 'Haftalık kota'), el('span', 'ikincil', 'Yenilenme: ' + gunSaat.format(D.yenilenme)));
   const sayi = el('div', 'sayi', yuzde(D.dolu));
   sayi.append(el('small', '', D.dolu >= 95 ? ' dolu (tahmini), bitmek üzere' : ' dolu (tahmini)'));
   const metre = el('div', 'metre');
@@ -131,9 +149,8 @@ function goster() {
     secim.append(b);
   }
   const not = el('div', 'not ikincil');
-  const saat = new Intl.DateTimeFormat('tr', { hour: '2-digit', minute: '2-digit' }).format(D.simdi);
   not.append(
-    el('p', '', `Hesaplandı: ${saat}. Güncel hâli için pencereyi kapatıp yeniden aç.`),
+    el('p', '', 'Güncel hâli için pencereyi kapatıp simgeye yeniden tıkla.'),
     el('p', '', "Yüzdeler haftalık kotanın payıdır, birkaç puan şaşabilir. Kesin doluluk Claude'da mesaj kutusunun altındaki halkada yazar. Telefondan ya da claude.ai'den yapılan kullanım listede görünmez."),
   );
   kok.append(ust, sayi, metre, secim, govde, not);
@@ -142,12 +159,12 @@ function goster() {
 
 // Edge açıkken --window-size dikkate alınmıyor; sekmede açıldıysa bu satır etkisizdir.
 resizeTo(500, Math.min(860, screen.availHeight));
-
-if (!D) {
-  kok.append(el('p', 'bekle ikincil', 'Hesaplanıyor…'));
-  setTimeout(() => location.reload(), 500);
-} else if (D.hata) {
-  kok.append(el('h1', '', 'Hesaplanamadı'), el('p', 'ikincil', D.hata));
-} else goster();
+kok.append(el('p', 'bekle ikincil', 'Hesaplanıyor…'));
+(function bekle() {
+  const b = el('script');
+  b.src = 'veri/durum.js?' + Date.now();
+  b.onerror = () => setTimeout(bekle, 200);
+  document.head.append(b);
+})();
 </script>
 </html>
