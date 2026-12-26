@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Kota</title>
+<link rel="icon" href="../kota.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --zemin: #ffffff; --yazi: #191919; --ikincil: #666666; --cizgi: #e7e7e7;
+    --secili: #ffffff; --kutu: #f0f0f0; --vurgu: #257de0; --cubuk: #b4c2d1;
+    --iz: #e7e7e7; --uyari: #fbb315; --dolu: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --zemin: #191919; --yazi: #efefef; --ikincil: #9c9c9c; --cizgi: #303030;
+      --secili: #3d3d3d; --kutu: #262626; --vurgu: #338ced; --cubuk: #56636f; --iz: #303030;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px/20px system-ui, "Segoe UI", sans-serif; background: var(--zemin); color: var(--yazi); }
+  main { max-width: 560px; margin: 0 auto; padding: 24px; }
+  .ust { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .ikincil { color: var(--ikincil); font-size: 13px; }
+  .sayi { font-size: 48px; line-height: 56px; font-weight: 600; letter-spacing: -.02em; margin-top: 4px; }
+  .sayi small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--ikincil); }
+  .metre { height: 8px; border-radius: 4px; background: var(--iz); margin-top: 8px; overflow: hidden; }
+  .metre i { display: block; height: 100%; border-radius: 4px; }
+  .aralik { display: flex; background: var(--kutu); border-radius: 8px; padding: 3px; margin: 28px 0 8px; }
+  .aralik button {
+    flex: 1; min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--ikincil);
+    font: inherit; font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s;
+  }
+  .aralik button:hover { color: var(--yazi); }
+  .aralik button[aria-pressed=true] { background: var(--secili); color: var(--yazi); box-shadow: 0 1px 2px rgb(0 0 0 / .14); }
+  .aralik button:focus-visible { outline: 2px solid var(--vurgu); outline-offset: 1px; }
+  ol { list-style: none; padding: 0; }
+  li { padding: 10px 0; border-bottom: 1px solid var(--cizgi); }
+  li:last-child { border-bottom: 0; }
+  .satir { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .ad { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .pay { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  li.ilk .ad, li.ilk .pay { font-size: 18px; line-height: 24px; font-weight: 600; }
+  .olcek { display: flex; align-items: center; gap: 16px; min-height: 18px; margin-top: 4px; }
+  .yol { flex: 1; }
+  .olcek .ikincil { width: 108px; text-align: right; }
+  .cubuk { height: 8px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--cubuk); }
+  li.ilk .cubuk { background: var(--vurgu); }
+  .simdi::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: #0aac23; margin-right: 6px;
+  }
+  .not { border-top: 1px solid var(--cizgi); padding-top: 16px; margin-top: 8px; }
+  .not p + p { margin-top: 6px; }
+  .bekle { padding: 40vh 0 0; text-align: center; }
+</style>
+<main id="kok"></main>
+<script>
+const D = /*DURUM*/ null;
+const kok = document.getElementById('kok');
+const el = (ad, sinif, metin) => {
+  const e = document.createElement(ad);
+  if (sinif) e.className = sinif;
+  if (metin) e.textContent = metin;
+  return e;
+};
+const yuzde = (n) => (n < 1 ? "%1'den az" : '%' + Math.round(n));
+
+function gecen(t) {
+  const dk = Math.round((D.simdi - t) / 6e4);
+  if (dk < 60) return dk + ' dakika önce';
+  if (dk < 24 * 60) return Math.round(dk / 60) + ' saat önce';
+  return Math.round(dk / 1440) + ' gün önce';
+}
+
+function satir(s, enBuyuk, ilk) {
+  const li = el('li', ilk ? 'ilk' : '');
+  const ust = el('div', 'satir');
+  const ad = el('span', 'ad', s.ad);
+  ad.title = s.ad;
+  ust.append(ad, el('span', 'pay', yuzde(s.puan)));
+  const cubuk = el('div', 'cubuk');
+  cubuk.style.width = (s.puan / enBuyuk) * 100 + '%';
+  const yol = el('div', 'yol');
+  yol.append(cubuk);
+  const calisiyor = D.simdi - s.son < 3 * 6e4;
+  const olcek = el('div', 'olcek');
+  olcek.append(yol, el('span', 'ikincil' + (calisiyor ? ' simdi' : ''), calisiyor ? 'çalışıyor' : s.son ? gecen(s.son) : ''));
+  li.append(ust, olcek);
+  return li;
+}
+
+function liste(aralik) {
+  const hepsi = D[aralik];
+  const ol = el('ol');
+  // Yarım puanın altındakiler tek satırda toplanır; en üstteki her zaman görünür.
+  const buyuk = hepsi.filter((s, i) => i === 0 || s.puan >= 0.5);
+  const kucuk = hepsi.slice(buyuk.length);
+  if (!hepsi.length) return el('p', 'ikincil', 'Bu aralıkta kullanım yok.');
+  buyuk.forEach((s, i) => ol.append(satir(s, hepsi[0].puan, i === 0)));
+  if (kucuk.length) {
+    const puan = kucuk.reduce((n, s) => n + s.puan, 0);
+    ol.append(satir({ ad: `Kalan ${kucuk.length} sohbet`, puan }, hepsi[0].puan));
+  }
+  return ol;
+}
+
+function goster() {
+  const ust = el('div', 'ust');
+  const gun = new Intl.DateTimeFormat('tr', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  ust.append(el('h1', '', 'Haftalık kota'), el('span', 'ikincil', 'Yenilenme: ' + gun.format(D.yenilenme)));
+  const sayi = el('div', 'sayi', yuzde(D.dolu));
+  sayi.append(el('small', '', D.dolu >= 95 ? ' dolu (tahmini), bitmek üzere' : ' dolu (tahmini)'));
+  const metre = el('div', 'metre');
+  const ic = el('i');
+  ic.style.width = D.dolu + '%';
+  ic.style.background = `var(--${D.dolu >= 95 ? 'dolu' : D.dolu >= 80 ? 'uyari' : 'vurgu'})`;
+  metre.append(ic);
+
+  const secim = el('div', 'aralik');
+  let govde = el('div');
+  for (const [k, ad] of [['hafta', 'Bu hafta'], ['gun', 'Son 24 saat'], ['bes', 'Son 5 saat']]) {
+    const b = el('button', '', ad);
+    b.onclick = () => {
+      for (const d of secim.children) d.setAttribute('aria-pressed', d === b);
+      const yeni = liste(k);
+      govde.replaceWith(yeni);
+      govde = yeni;
+    };
+    secim.append(b);
+  }
+  const not = el('div', 'not ikincil');
+  const saat = new Intl.DateTimeFormat('tr', { hour: '2-digit', minute: '2-digit' }).format(D.simdi);
+  not.append(
+    el('p', '', `Hesaplandı: ${saat}. Güncel hâli için pencereyi kapatıp yeniden aç.`),
+    el('p', '', "Yüzdeler haftalık kotanın payıdır, birkaç puan şaşabilir. Kesin doluluk Claude'da mesaj kutusunun altındaki halkada yazar. Telefondan ya da claude.ai'den yapılan kullanım listede görünmez."),
+  );
+  kok.append(ust, sayi, metre, secim, govde, not);
+  secim.firstChild.click();
+}
+
+// Edge açıkken --window-size dikkate alınmıyor; sekmede açıldıysa bu satır etkisizdir.
+resizeTo(500, Math.min(860, screen.availHeight));
+
+if (!D) {
+  kok.append(el('p', 'bekle ikincil', 'Hesaplanıyor…'));
+  setTimeout(() => location.reload(), 500);
+} else if (D.hata) {
+  kok.append(el('h1', '', 'Hesaplanamadı'), el('p', 'ikincil', D.hata));
+} else goster();
+</script>
+</html>
