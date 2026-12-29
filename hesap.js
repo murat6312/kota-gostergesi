@@ -11,9 +11,11 @@ const HAFTA = 7 * GUN;
 // Haftalık kota her salı 04.00'te (Türkiye saati) yenilenir.
 const YENILENME = Date.UTC(2026, 11, 29, 1);
 
-// Kotanın bir puanı kaç dolarlık kullanıma denk geliyor (24-26 Aralık 2026 ölçümü);
-// haftanın kendi ölçümü yeterliyse onun yerine o kullanılır.
-const PUAN_DOLAR = 15.2;
+// Kotanın bir puanı kaç dolarlık kullanıma denk geliyor (23-26 Aralık 2026 ölçümü; o günlerde
+// yılbaşı kampanyası vardı ve kullanım yarım sayılıyordu). Kampanya dışında yarısı kadardır.
+const PUAN_DOLAR = 17;
+const KAMPANYA = [Date.UTC(2026, 11, 21, 19), Date.UTC(2027, 0, 4)];
+const puan = (t, d) => d / (t >= KAMPANYA[0] && t < KAMPANYA[1] ? PUAN_DOLAR : PUAN_DOLAR / 2);
 
 // Milyon parça başına dolar: [girdi, 5 dk yazma, 1 sa yazma, önbellekten okuma, çıktı].
 // Kaynak: platform.claude.com/docs/en/about-claude/pricing (26 Aralık 2026).
@@ -105,7 +107,7 @@ function dosyaOku(yol, boyut, dosya) {
   }
 }
 
-function kayitlariOku(kok, araKayitYolu, simdi) {
+function kayitlariOku(kok, araKayitYolu, simdi, gercek) {
   let ara;
   try {
     ara = JSON.parse(fs.readFileSync(araKayitYolu, 'utf8'));
@@ -123,8 +125,10 @@ function kayitlariOku(kok, araKayitYolu, simdi) {
   for (const dosya of Object.values(ara.dosyalar)) {
     for (const [id, [t]] of Object.entries(dosya.yanitlar)) if (t < simdi - 2 * HAFTA) delete dosya.yanitlar[id];
   }
+  ara.olcumler = (ara.olcumler || []).filter((o) => o.t > simdi - 2 * HAFTA);
+  if (gercek != null) ara.olcumler.push({ t: simdi, yuzde: gercek });
   fs.writeFileSync(araKayitYolu, JSON.stringify(ara));
-  return ara.dosyalar;
+  return ara;
 }
 
 // Uygulamanın sohbet listesi: kayıt dosyası kimliği -> sohbet.
@@ -163,13 +167,13 @@ function yanitlariTopla(dosyalar, sohbetler) {
       if (!eski || s.acilis < eski.s.acilis) hepsi.set(id, { t, d, s });
     }
   }
-  return [...hepsi.values()].sort((a, b) => a.t - b.t);
+  return [...hepsi.values()].map(({ t, d, s }) => ({ t, puan: puan(t, d), s })).sort((a, b) => a.t - b.t);
 }
 
-const toplam = (yanitlar, bas, son) => yanitlar.reduce((n, y) => (y.t > bas && y.t <= son ? n + y.d : n), 0);
+const toplam = (yanitlar, bas, son) => yanitlar.reduce((n, y) => (y.t > bas && y.t <= son ? n + y.puan : n), 0);
 
 // Sayacın bu hafta ne zaman sıfırdan başladığını ve şu an kabaca nerede olduğunu bulur.
-// olcumler: uygulamanın ara sıra yazdığı yüzdeler, [{t, yuzde}].
+// olcumler: bilinen gerçek yüzdeler, [{t, yuzde}]. Son ölçümden sonrası hesapla eklenir.
 function kotaDurumu(olcumler, yanitlar, simdi) {
   const haftaBasi = YENILENME + Math.floor((simdi - YENILENME) / HAFTA) * HAFTA;
   let son = olcumler.filter((o) => o.t > haftaBasi && o.t <= simdi).sort((a, b) => a.t - b.t);
@@ -180,63 +184,61 @@ function kotaDurumu(olcumler, yanitlar, simdi) {
 
   const ilkOlcum = son[0];
   const sonOlcum = son.at(-1);
-  let puanDolar = PUAN_DOLAR;
-  if (sonOlcum && sonOlcum.yuzde - ilkOlcum.yuzde >= 10) {
-    const olculen = toplam(yanitlar, ilkOlcum.t, sonOlcum.t) / (sonOlcum.yuzde - ilkOlcum.yuzde);
-    puanDolar = Math.min(20, Math.max(10, olculen));
-  }
 
   let bas = oncesi;
   if (dusus > 0) {
     // Sıfırlanma anı yazılmıyor: ilk ölçümdeki yüzdeyi dolduracak kadar geri gidilir.
-    let gereken = ilkOlcum.yuzde * puanDolar;
+    let gereken = ilkOlcum.yuzde;
     for (const y of yanitlar.filter((y) => y.t > oncesi && y.t <= ilkOlcum.t).reverse()) {
-      if ((gereken -= y.d) < 0) {
+      if ((gereken -= y.puan) < 0) {
         bas = y.t;
         break;
       }
     }
   }
-  const dolu = sonOlcum
-    ? sonOlcum.yuzde + toplam(yanitlar, sonOlcum.t, simdi) / puanDolar
-    : toplam(yanitlar, haftaBasi, simdi) / puanDolar;
+  const dolu = (sonOlcum?.yuzde || 0) + toplam(yanitlar, sonOlcum?.t ?? haftaBasi, simdi);
   // Tahmin tek başına "doldu" demez.
-  return { bas, dolu: Math.max(sonOlcum?.yuzde || 0, Math.min(99, dolu)), puanDolar, yenilenme: haftaBasi + HAFTA };
+  return { bas, olculdu: !!sonOlcum, dolu: Math.max(sonOlcum?.yuzde || 0, Math.min(99, dolu)), yenilenme: haftaBasi + HAFTA };
 }
 
-function sirala(yanitlar, bas, puanDolar) {
+function sirala(yanitlar, bas) {
   const g = new Map();
-  for (const { t, d, s } of yanitlar) {
+  for (const { t, puan, s } of yanitlar) {
     if (t <= bas) continue;
     const y = g.get(s.id) || { ad: s.ad || 'Adsız sohbet', puan: 0, son: 0 };
-    y.puan += d / puanDolar;
+    y.puan += puan;
     y.son = Math.max(y.son, t);
     g.set(s.id, y);
   }
   return [...g.values()].sort((a, b) => b.puan - a.puan);
 }
 
-function hesapla({ kayitKok, uygulamaKok, araKayitYolu, simdi = Date.now() }) {
-  const dosyalar = kayitlariOku(kayitKok, araKayitYolu, simdi);
+// Yerel kayıtlar gerçek kotayı açıklamıyorsa fark başka yerden harcanmıştır.
+function paylastir(kota, yanitlar, simdi) {
+  const [hafta, gun, bes] = [kota.bas, simdi - GUN, simdi - 5 * SAAT].map((bas) => sirala(yanitlar, bas));
+  const yerel = hafta.reduce((n, s) => n + s.puan, 0);
+  if (yerel > kota.dolu) for (const s of [...hafta, ...gun, ...bes]) s.puan *= kota.dolu / yerel;
+  if (kota.dolu - yerel >= 2) {
+    hafta.push({ ad: 'Başka yerden (Duette, claude.ai, telefon)', puan: kota.dolu - yerel, son: 0 });
+    hafta.sort((a, b) => b.puan - a.puan);
+  }
+  return { hafta, gun, bes };
+}
+
+// gercek: o an okunan gerçek yüzde; yoksa son bilinenden tahmin edilir.
+function hesapla({ kayitKok, uygulamaKok, araKayitYolu, gercek, simdi = Date.now() }) {
+  const ara = kayitlariOku(kayitKok, araKayitYolu, simdi, gercek);
   const sohbetler = sohbetleriOku(path.join(uygulamaKok, 'claude-code-sessions'));
-  const yanitlar = yanitlariTopla(dosyalar, sohbetler);
-  let olcumler = [];
+  const yanitlar = yanitlariTopla(ara.dosyalar, sohbetler);
+  const { olcumler } = ara;
   try {
     const g = JSON.parse(fs.readFileSync(path.join(uygulamaKok, 'plan-usage-history.json'), 'utf8'));
-    olcumler = g.samples.map((o) => ({ t: o.t, yuzde: o.u.sd }));
+    olcumler.push(...g.samples.map((o) => ({ t: o.t, yuzde: o.u.sd })));
   } catch {
     // Ölçüm yoksa yalnız hesapla gidilir.
   }
   const kota = kotaDurumu(olcumler, yanitlar, simdi);
-  return {
-    simdi,
-    bas: kota.bas,
-    dolu: kota.dolu,
-    yenilenme: kota.yenilenme,
-    hafta: sirala(yanitlar, kota.bas, kota.puanDolar),
-    gun: sirala(yanitlar, simdi - GUN, kota.puanDolar),
-    bes: sirala(yanitlar, simdi - 5 * SAAT, kota.puanDolar),
-  };
+  return { simdi, ...kota, ...paylastir(kota, yanitlar, simdi) };
 }
 
-module.exports = { hesapla, dolar, dosyaOku, yanitlariTopla, kotaDurumu, sirala };
+module.exports = { hesapla, dolar, dosyaOku, yanitlariTopla, kotaDurumu, paylastir, sirala };

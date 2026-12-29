@@ -62,6 +62,7 @@
 <main id="kok"></main>
 <script>
 let D;
+let secili = 0;
 const kok = document.getElementById('kok');
 const el = (ad, sinif, metin) => {
   const e = document.createElement(ad);
@@ -91,7 +92,7 @@ function satir(s, ilk) {
   cubuk.style.width = s.puan + '%';
   const calisiyor = D.simdi - s.son < 3 * 6e4;
   const olcek = el('div', 'olcek');
-  olcek.append(cubuk, el('span', 'ikincil' + (calisiyor ? ' simdi' : ''), calisiyor ? 'çalışıyor' : s.son ? gecen(s.son) : ''));
+  olcek.append(cubuk, el('span', 'ikincil' + (calisiyor ? ' simdi' : ''), calisiyor ? 'çalışıyor' : s.son ? gecen(s.son) : s.not || ''));
   li.append(ust, olcek);
   return li;
 }
@@ -120,6 +121,8 @@ function liste(aralik) {
 }
 
 function goster(durum) {
+  if (durum.rakam === 'bekleniyor') setTimeout(oku, 1000);
+  if (D && durum.simdi === D.simdi) return;
   D = durum;
   kok.replaceChildren();
   if (D.hata) {
@@ -128,11 +131,14 @@ function goster(durum) {
   }
   const ust = el('div', 'ust');
   ust.append(el('h1', '', 'Haftalık kota'), el('span', 'ikincil', 'Yenilenme: ' + gunSaat.format(D.yenilenme)));
-  const sayi = el('div', 'sayi', yuzde(D.dolu));
-  sayi.append(el('small', '', D.dolu >= 95 ? ' dolu (tahmini), bitmek üzere' : ' dolu (tahmini)'));
+  // Bu hafta hiç gerçek ölçüm yoksa tahmin çok düşük çıkabilir; okunana kadar sayı yazılmaz.
+  const belirsiz = D.rakam === 'bekleniyor' && !D.olculdu;
+  const sayi = el('div', 'sayi', belirsiz ? '%–' : yuzde(D.dolu));
+  const durumu = { bekleniyor: ' dolu (tahmini), gerçek rakam okunuyor…', gercek: D.dolu >= 95 ? ' dolu, bitmek üzere' : ' dolu', tahmin: ' dolu (tahmini)' };
+  sayi.append(el('small', '', belirsiz ? ' gerçek rakam okunuyor…' : durumu[D.rakam]));
   const metre = el('div', 'metre');
   const ic = el('i');
-  ic.style.width = D.dolu + '%';
+  ic.style.width = (belirsiz ? 0 : D.dolu) + '%';
   ic.style.background = `var(--${D.dolu >= 95 ? 'dolu' : D.dolu >= 80 ? 'uyari' : 'vurgu'})`;
   metre.append(ic);
 
@@ -141,6 +147,7 @@ function goster(durum) {
   for (const [k, ad] of [['hafta', 'Bu hafta'], ['gun', 'Son 24 saat'], ['bes', 'Son 5 saat']]) {
     const b = el('button', '', ad);
     b.onclick = () => {
+      secili = [...secim.children].indexOf(b);
       for (const d of secim.children) d.setAttribute('aria-pressed', d === b);
       const yeni = liste(k);
       govde.replaceWith(yeni);
@@ -151,20 +158,29 @@ function goster(durum) {
   const not = el('div', 'not ikincil');
   not.append(
     el('p', '', 'Güncel hâli için pencereyi kapatıp simgeye yeniden tıkla.'),
-    el('p', '', "Yüzdeler haftalık kotanın payıdır, birkaç puan şaşabilir. Kesin doluluk Claude'da mesaj kutusunun altındaki halkada yazar. Telefondan ya da claude.ai'den yapılan kullanım listede görünmez."),
+    el('p', '', "Üstteki rakam Claude'un kendi sayacından okunur. Sohbet payları tahmindir, birkaç puan şaşabilir. Başka yerden harcanan yalnız \"Bu hafta\"da görünür."),
   );
   kok.append(ust, sayi, metre, secim, govde, not);
-  secim.firstChild.click();
+  secim.children[secili].click();
 }
 
 // Edge açıkken --window-size dikkate alınmıyor; sekmede açıldıysa bu satır etkisizdir.
 resizeTo(500, Math.min(860, screen.availHeight));
 kok.append(el('p', 'bekle ikincil', 'Hesaplanıyor…'));
-(function bekle() {
+function oku() {
   const b = el('script');
   b.src = 'veri/durum.js?' + Date.now();
-  b.onerror = () => setTimeout(bekle, 200);
+  b.onload = () => b.remove();
+  b.onerror = () => {
+    b.remove();
+    setTimeout(oku, 200);
+  };
   document.head.append(b);
-})();
+}
+oku();
+// Arkada kalan pencerede zamanlayıcı yavaşlar; öne gelince hemen bakılır.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && D?.rakam === 'bekleniyor') oku();
+});
 </script>
 </html>

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { exec, spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const { hesapla } = require('./hesap');
 
@@ -25,18 +25,39 @@ function pencereAc() {
   spawn(komut, ek, { detached: true, stdio: 'ignore' }).unref();
 }
 
-fs.mkdirSync(veri, { recursive: true });
-fs.rmSync(sonuc, { force: true });
-if (!process.argv.includes('--penceresiz')) pencereAc();
-try {
-  yaz(
-    hesapla({
-      kayitKok: path.join(os.homedir(), '.claude', 'projects'),
-      uygulamaKok: path.join(process.env.APPDATA, 'Claude'),
-      araKayitYolu: path.join(veri, 'ara-kayit.json'),
-    }),
-  );
-} catch (hata) {
-  yaz({ hata: String(hata.message || hata) });
-  process.exitCode = 1;
+// Gerçek yüzdeyi Claude'un kendi /usage komutu verir: modele istek göndermez, kota harcamaz.
+// Bütün kayıtları taradığı için bir dakika kadar sürer.
+function gercekYuzde() {
+  return new Promise((bitti) => {
+    const komut = 'claude -p "/usage" --no-session-persistence --safe-mode';
+    exec(komut, { cwd: veri, timeout: 150_000, windowsHide: true }, (hata, cikti) => {
+      const m = /Current week \(all models\): (\d+)% used/.exec(cikti || '');
+      bitti(m ? Number(m[1]) : null);
+    });
+  });
 }
+
+const hesap = (gercek) =>
+  hesapla({
+    kayitKok: path.join(os.homedir(), '.claude', 'projects'),
+    uygulamaKok: path.join(process.env.APPDATA, 'Claude'),
+    araKayitYolu: path.join(veri, 'ara-kayit.json'),
+    gercek,
+  });
+
+async function calis() {
+  fs.mkdirSync(veri, { recursive: true });
+  fs.rmSync(sonuc, { force: true });
+  if (!process.argv.includes('--penceresiz')) pencereAc();
+  try {
+    // Önce bilinenle hemen göster, gerçek yüzde gelince düzelt.
+    const okuma = gercekYuzde();
+    yaz({ ...hesap(), rakam: 'bekleniyor' });
+    const gercek = await okuma;
+    yaz({ ...hesap(gercek), rakam: gercek == null ? 'tahmin' : 'gercek' });
+  } catch (hata) {
+    yaz({ hata: String(hata.message || hata) });
+    process.exitCode = 1;
+  }
+}
+calis();

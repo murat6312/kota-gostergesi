@@ -2,19 +2,20 @@
 
 A small Windows window that answers one question: **which Claude Code chat is eating my weekly quota?**
 
-Double-click the desktop icon, read the ranked list, close the window. It does nothing in the background and uses no quota: it only reads files that are already on the computer and never goes online.
+Double-click the desktop icon, read the ranked list, close the window. Nothing stays running after the figures are in, and it uses no quota: it reads files that are already on the computer and asks Claude Code for the current usage, which does not call a model.
 
 ![The window with sample data](docs/ekran.png)
 
 ## What it shows
 
-- **Weekly quota**: roughly how full it is and when it renews.
+- **Weekly quota**: how full it is and when it renews. A quick estimate appears first; the real figure replaces it about a minute later.
 - **Ranked list**: every chat with its share of the weekly quota and when it was last active. A green dot marks a chat that is running right now.
+- **Used elsewhere**: quota spent outside this computer (cloud sessions, claude.ai, phone), as its own row in the weekly view.
 - **Three ranges**: this week, last 24 hours, last 5 hours. All shares are in the same unit (percent of the weekly quota) and all bars share one scale, so they can be compared.
 
 ## Install
 
-Needs Windows, [Node.js](https://nodejs.org) 22 or newer and Microsoft Edge. There are no packages to install.
+Needs Windows, [Node.js](https://nodejs.org) 22 or newer, Microsoft Edge and a signed-in `claude` command. There are no packages to install.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\kur.ps1
@@ -31,14 +32,16 @@ flowchart LR
   B --> D["hesap.js"]
   E[("Chat logs")] --> D
   F[("Chat titles, quota history")] --> D
+  H["claude /usage"] --> D
   D --> G["veri/durum.js"]
   G --> C
 ```
 
 1. Each reply in the chat logs (`~/.claude/projects`) carries its token counts. They are weighted by the model's list price, because the exact quota formula is not published.
 2. Replies are counted once, even when a forked chat carries a copy of them. Helper agents count towards the chat that started them.
-3. The app occasionally records the real quota percentage (`%APPDATA%/Claude`). Those records turn price into quota points and reveal when the counter restarted, including an extra restart in the middle of a week.
-4. Logs only grow at the end, so each run continues where the previous one stopped. The first run takes several seconds, later ones well under a second.
+3. `claude -p "/usage"` gives the real percentage. Older readings, and those the app records (`%APPDATA%/Claude`), reveal when the counter restarted, including an extra restart in the middle of a week.
+4. Price becomes quota points at a fixed rate. Whatever the local logs cannot explain is shown as used elsewhere.
+5. Logs only grow at the end, so each run continues where the previous one stopped. The first run takes several seconds, later ones well under a second.
 
 | File | Role |
 |---|---|
@@ -50,9 +53,9 @@ flowchart LR
 
 ## Limits
 
-- Shares are estimates and can be a few points off. On 26 December 2026 the window said 99% while the real figure was 96%. The exact percentage is in the usage ring under the message box in Claude.
-- Usage from a phone, claude.ai or another computer is not in the local logs, so it is missing from the list.
-- The renewal time (Tuesday 04:00 Turkey time) and the model prices are constants at the top of `hesap.js`. Update them if the plan or the price list changes.
+- Shares are estimates and can be a few points off; so is the "used elsewhere" row, which is a remainder. It cannot say which device or chat it was.
+- If the real figure cannot be read, the window says that it shows an estimate.
+- The renewal time (Tuesday 04:00 Turkey time) the points-per-dollar rate (including the holiday promotion that ends on 3 January 2027) and the model prices are constants at the top of `hesap.js`. Update them if the plan or the price list changes.
 
 ## Tests
 
