@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { exec, spawn } = require('child_process');
 const { pathToFileURL } = require('url');
-const { hesapla } = require('./hesap');
+const { hesapla, kullanimCoz } = require('./hesap');
 
 const veri = path.join(__dirname, 'veri');
 const sonuc = path.join(veri, 'durum.js');
@@ -25,14 +25,13 @@ function pencereAc() {
   spawn(komut, ek, { detached: true, stdio: 'ignore' }).unref();
 }
 
-// Gerçek yüzdeyi Claude'un kendi /usage komutu verir: modele istek göndermez, kota harcamaz.
+// Gerçek yüzdeleri Claude'un kendi /usage komutu verir: modele istek göndermez, kota harcamaz.
 // Bütün kayıtları taradığı için bir dakika kadar sürer.
 function gercekYuzde() {
   return new Promise((bitti) => {
     const komut = 'claude -p "/usage" --no-session-persistence --safe-mode';
     exec(komut, { cwd: veri, timeout: 150_000, windowsHide: true }, (hata, cikti) => {
-      const m = /Current week \(all models\): (\d+)% used/.exec(cikti || '');
-      bitti(m ? Number(m[1]) : null);
+      bitti(kullanimCoz(cikti || '', Date.now()));
     });
   });
 }
@@ -54,7 +53,7 @@ async function calis() {
     const okuma = gercekYuzde();
     yaz({ ...hesap(), rakam: 'bekleniyor' });
     const gercek = await okuma;
-    yaz({ ...hesap(gercek), rakam: gercek == null ? 'tahmin' : 'gercek' });
+    yaz({ ...hesap(gercek), rakam: gercek ? 'gercek' : 'tahmin' });
   } catch (hata) {
     yaz({ hata: String(hata.message || hata) });
     process.exitCode = 1;

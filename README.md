@@ -10,8 +10,8 @@ Double-click the desktop icon, read the ranked list, close the window. Nothing s
 
 - **Weekly quota**: how full it is and when it renews. A quick estimate appears first; the real figure replaces it about a minute later.
 - **Ranked list**: every chat with its share of the weekly quota and when it was last active. A green dot marks a chat that is running right now.
-- **Used elsewhere**: quota spent outside this computer (cloud sessions, claude.ai, phone), as its own row in the weekly view.
-- **Three ranges**: this week, last 24 hours, last 5 hours. All shares are in the same unit (percent of the weekly quota) and all bars share one scale, so they can be compared.
+- **Used elsewhere**: quota spent outside this computer (cloud sessions, claude.ai, phone), as its own row in every tab.
+- **Three tabs**: this week, last 24 hours, and the current 5-hour limit. The first two are in percent of the weekly quota; the third is in percent of the 5-hour limit, counted from when that window opened. In every tab the rows add up to the figure on top, give or take rounding.
 
 ## Install
 
@@ -39,8 +39,8 @@ flowchart LR
 
 1. Each reply in the chat logs (`~/.claude/projects`) carries its token counts. They are weighted by the model's list price, because the exact quota formula is not published.
 2. Replies are counted once, even when a forked chat carries a copy of them. Helper agents count towards the chat that started them.
-3. `claude -p "/usage"` gives the real percentage. Older readings, and those the app records (`%APPDATA%/Claude`), reveal when the counter restarted, including an extra restart in the middle of a week.
-4. Price becomes quota points at a fixed rate. Whatever the local logs cannot explain is shown as used elsewhere.
+3. `claude -p "/usage"` gives the real weekly and 5-hour percentages and the time the 5-hour window ends. Older readings, and those the app records (`%APPDATA%/Claude`), reveal when the counter restarted, including an extra restart in the middle of a week.
+4. Price becomes quota points at a fixed rate. Whatever the local logs cannot explain is shown as used elsewhere. For the last 24 hours that part is interpolated between readings, because nothing records when it was spent.
 5. Logs only grow at the end, so each run continues where the previous one stopped. The first run takes several seconds, later ones well under a second.
 
 | File | Role |
@@ -54,6 +54,7 @@ flowchart LR
 ## Limits
 
 - Shares are estimates and can be a few points off; so is the "used elsewhere" row, which is a remainder. It cannot say which device or chat it was.
+- The last 24 hours are an estimate: Claude has no daily counter. They are more accurate when the window is opened often. Usage elsewhere before a weekly reset is left out.
 - If the real figure cannot be read, the window says that it shows an estimate.
 - The renewal time (Tuesday 04:00 Turkey time) the points-per-dollar rate (including the holiday promotion that ends on 3 January 2027) and the model prices are constants at the top of `hesap.js`. Update them if the plan or the price list changes.
 

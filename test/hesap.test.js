@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { dolar, dosyaOku, yanitlariTopla, kotaDurumu, paylastir, sirala } = require('../hesap');
+const { dolar, dosyaOku, yanitlariTopla, kotaDurumu, gunDurumu, besDurumu, paylastir, sirala, kullanimCoz } = require('../hesap');
 
 const SAAT = 36e5;
 const SALI = Date.UTC(2026, 11, 22, 1); // haftanın yenilendiği an
@@ -85,12 +85,53 @@ test('sıralama: çoktan aza, aralık dışı sayılmaz', () => {
 
 test('paylaştırma: yerelde kaydı olmayan harcama ayrı satır olur', () => {
   const y = [yanit(1, 4, s('a')), yanit(2, 3, s('b'))];
-  const { hafta } = paylastir({ bas: SALI, dolu: 19 }, y, SALI + 3 * SAAT);
+  const hafta = paylastir({ bas: SALI, dolu: 19 }, y);
   assert.deepEqual(hafta.map((o) => o.puan), [12, 4, 3]);
   assert.match(hafta[0].ad, /^Başka yerden/);
 });
 
 test('paylaştırma: hesap gerçek kotayı aşarsa paylar ona sığdırılır', () => {
-  const { hafta } = paylastir({ bas: SALI, dolu: 6 }, [yanit(1, 8, s('a')), yanit(2, 4, s('b'))], SALI + 3 * SAAT);
-  assert.deepEqual(hafta.map((o) => o.puan), [4, 2]);
+  const y = [yanit(1, 8, s('a')), yanit(2, 4, s('b'))];
+  assert.deepEqual(paylastir({ bas: SALI, dolu: 6 }, y).map((o) => o.puan), [4, 2]);
+  assert.deepEqual(paylastir({ bas: SALI, dolu: 60 }, y, 10).map((o) => o.puan), [40, 20]);
+});
+
+test('24 saat: hafta bugün başladıysa başka yerden harcananın tamamı sayılır', () => {
+  const y = [yanit(-2, 1), yanit(1, 5)];
+  const kota = { bas: SALI, dolu: 20, olculdu: true };
+  // Sıfırlanmadan önceki 1 puan + bu haftanın 20 puanı.
+  assert.equal(gunDurumu(kota, [olcum(10, 20)], y, SALI + 10 * SAAT).dolu, 21);
+});
+
+test('24 saat: hafta eskiyse yalnız son günde harcanan sayılır', () => {
+  const y = [yanit(1, 5), yanit(60, 5)];
+  const kota = { bas: SALI, dolu: 40, olculdu: true };
+  // Dışarıda 24. saatte 15, 72. saatte 30 puan: aradaki 48. saatte 22,5.
+  const g = gunDurumu(kota, [olcum(24, 20), olcum(72, 40)], y, SALI + 72 * SAAT);
+  assert.equal(g.bas, SALI + 48 * SAAT);
+  assert.equal(g.dolu, 5 + 7.5);
+});
+
+test('5 saat: açık pencerenin başı ve gerçek yüzdesi kullanılır', () => {
+  const simdi = SALI + 10 * SAAT;
+  const acik = { ...olcum(9, 20), bes: 40, bitis: SALI + 12 * SAAT };
+  const b = besDurumu([acik], [yanit(8, 3), yanit(9.5, 3)], simdi);
+  assert.equal(b.bas, SALI + 7 * SAAT);
+  assert.equal(Math.round(b.dolu), 60);
+  assert.equal(b.yenilenme, acik.bitis);
+  // Bitmiş pencerenin yüzdesi taşınmaz.
+  assert.equal(besDurumu([acik], [], SALI + 13 * SAAT).olculdu, false);
+  // Şimdi okundu, açık pencere yok.
+  assert.deepEqual(besDurumu([{ ...olcum(10, 20), bes: 0 }], [yanit(6, 3)], simdi), { bas: simdi, dolu: 0, olculdu: true });
+});
+
+test('/usage çıktısı: yüzdeler ve pencerenin bitiş saati', () => {
+  const simdi = new Date(2026, 11, 29, 21, 30).getTime();
+  const metin = (bes) => `Current session: ${bes}\nCurrent week (all models): 29% used · resets Jan 5, 2027, 4am (X)\n`;
+  const oku = (bes) => kullanimCoz(metin(bes), simdi);
+  assert.deepEqual(oku('27% used · resets Dec 30, 12:20am (X)'), { yuzde: 29, bes: 27, bitis: new Date(2026, 11, 30, 0, 20).getTime() });
+  assert.equal(oku('27% used · resets 11pm (X)').bitis, new Date(2026, 11, 29, 23).getTime());
+  assert.deepEqual(oku('0% used'), { yuzde: 29, bes: 0 });
+  assert.deepEqual(oku('99% used · resets Dec 29, 9:30pm (X)'), { yuzde: 29, bes: 99 });
+  assert.equal(kullanimCoz('hata', simdi), null);
 });

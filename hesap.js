@@ -15,6 +15,8 @@ const YENILENME = Date.UTC(2026, 11, 29, 1);
 // yılbaşı kampanyası vardı ve kullanım yarım sayılıyordu). Kampanya dışında yarısı kadardır.
 const PUAN_DOLAR = 17;
 const KAMPANYA = [Date.UTC(2026, 11, 21, 19), Date.UTC(2027, 0, 4)];
+// 5 saatlik kota baştan sona dolunca haftalık kotadan 15 puan kadar gidiyor (22-26 Aralık 2026 ölçümü).
+const BES_ORAN = 100 / 15;
 const puan = (t, d) => d / (t >= KAMPANYA[0] && t < KAMPANYA[1] ? PUAN_DOLAR : PUAN_DOLAR / 2);
 
 // Milyon parça başına dolar: [girdi, 5 dk yazma, 1 sa yazma, önbellekten okuma, çıktı].
@@ -126,7 +128,7 @@ function kayitlariOku(kok, araKayitYolu, simdi, gercek) {
     for (const [id, [t]] of Object.entries(dosya.yanitlar)) if (t < simdi - 2 * HAFTA) delete dosya.yanitlar[id];
   }
   ara.olcumler = (ara.olcumler || []).filter((o) => o.t > simdi - 2 * HAFTA);
-  if (gercek != null) ara.olcumler.push({ t: simdi, yuzde: gercek });
+  if (gercek) ara.olcumler.push({ t: simdi, ...gercek });
   fs.writeFileSync(araKayitYolu, JSON.stringify(ara));
   return ara;
 }
@@ -213,19 +215,66 @@ function sirala(yanitlar, bas) {
   return [...g.values()].sort((a, b) => b.puan - a.puan);
 }
 
-// Yerel kayıtlar gerçek kotayı açıklamıyorsa fark başka yerden harcanmıştır.
-function paylastir(kota, yanitlar, simdi) {
-  const [hafta, gun, bes] = [kota.bas, simdi - GUN, simdi - 5 * SAAT].map((bas) => sirala(yanitlar, bas));
-  const yerel = hafta.reduce((n, s) => n + s.puan, 0);
-  if (yerel > kota.dolu) for (const s of [...hafta, ...gun, ...bes]) s.puan *= kota.dolu / yerel;
-  if (kota.dolu - yerel >= 2) {
-    hafta.push({ ad: 'Başka yerden (Duette, claude.ai, telefon)', puan: kota.dolu - yerel, son: 0 });
-    hafta.sort((a, b) => b.puan - a.puan);
-  }
-  return { hafta, gun, bes };
+// 5 saatlik kota ilk mesajla başlar; ne zaman biteceğini Claude söyler, başı ondan bulunur.
+function besDurumu(olcumler, yanitlar, simdi) {
+  const son = olcumler.filter((o) => o.bes != null).at(-1);
+  // Az önce okundu ve açık pencere yok.
+  if (son && !son.bitis && son.t === simdi) return { bas: simdi, dolu: son.bes, olculdu: true };
+  const acik = son?.bitis > simdi;
+  const bas = acik ? son.bitis - 5 * SAAT : simdi - 5 * SAAT;
+  const dolu = acik ? son.bes + toplam(yanitlar, son.t, simdi) * BES_ORAN : toplam(yanitlar, bas, simdi) * BES_ORAN;
+  return { bas, dolu: Math.max(acik ? son.bes : 0, Math.min(99, dolu)), yenilenme: acik ? son.bitis : null, olculdu: acik };
 }
 
-// gercek: o an okunan gerçek yüzde; yoksa son bilinenden tahmin edilir.
+// Son 24 saatte haftalık kotadan ne kadar gitti? Başka yerden harcananın saati bilinmez:
+// gerçek ölçümler arasında eşit hızla harcandığı varsayılır.
+function gunDurumu(kota, olcumler, yanitlar, simdi) {
+  const bas = simdi - GUN;
+  const disari = (t, yuzde) => ({ t, d: Math.max(0, yuzde - toplam(yanitlar, kota.bas, t)) });
+  const n = olcumler.filter((o) => o.t > kota.bas && o.t < simdi).sort((a, b) => a.t - b.t);
+  const noktalar = [{ t: kota.bas, d: 0 }, ...n.map((o) => disari(o.t, o.yuzde)), disari(simdi, kota.dolu)];
+  let onceki = 0;
+  const i = noktalar.findIndex((p) => p.t > bas);
+  if (i > 0) {
+    const [a, b] = [noktalar[i - 1], noktalar[i]];
+    onceki = a.d + ((b.d - a.d) * (bas - a.t)) / (b.t - a.t);
+  }
+  const yerel = toplam(yanitlar, kota.bas, simdi);
+  const olcek = yerel > kota.dolu ? kota.dolu / yerel : 1;
+  const dolu = toplam(yanitlar, bas, simdi) * olcek + Math.max(0, noktalar.at(-1).d - onceki);
+  return { bas, dolu, olculdu: kota.olculdu };
+}
+
+// Her sohbetin payı. Yerel kayıtlar gerçek kotayı açıklamıyorsa fark başka yerden harcanmıştır.
+function paylastir({ bas, dolu }, yanitlar, carpan = 1) {
+  const liste = sirala(yanitlar, bas);
+  const yerel = liste.reduce((n, s) => n + s.puan, 0) * carpan;
+  for (const s of liste) s.puan *= yerel > dolu ? (carpan * dolu) / yerel : carpan;
+  if (dolu - yerel >= 2) {
+    liste.push({ ad: 'Başka yerden (Duette, claude.ai, telefon)', puan: dolu - yerel, son: 0 });
+    liste.sort((a, b) => b.puan - a.puan);
+  }
+  return liste;
+}
+
+// `claude /usage` çıktısından gerçek yüzdeler. Bitiş saati bu bilgisayarın saatiyle yazılır.
+function kullanimCoz(cikti, simdi) {
+  const hafta = /Current week \(all models\): (\d+)% used/.exec(cikti);
+  if (!hafta) return null;
+  const bes = /Current session: (\d+)% used(?:[^\n]*resets [^\n]*?(\d+)(?::(\d\d))?(am|pm))?/.exec(cikti);
+  const gercek = { yuzde: Number(hafta[1]) };
+  if (bes) gercek.bes = Number(bes[1]);
+  if (bes?.[2]) {
+    const b = new Date(simdi);
+    b.setHours((bes[2] % 12) + (bes[4] === 'pm' ? 12 : 0), Number(bes[3] || 0), 0, 0);
+    if (b <= simdi) b.setDate(b.getDate() + 1);
+    // Okunurken biten pencere ertesi güne kaymasın.
+    if (b - simdi <= 5 * SAAT) gercek.bitis = b.getTime();
+  }
+  return gercek;
+}
+
+// gercek: o an okunan gerçek yüzdeler; yoksa son bilinenden tahmin edilir.
 function hesapla({ kayitKok, uygulamaKok, araKayitYolu, gercek, simdi = Date.now() }) {
   const ara = kayitlariOku(kayitKok, araKayitYolu, simdi, gercek);
   const sohbetler = sohbetleriOku(path.join(uygulamaKok, 'claude-code-sessions'));
@@ -237,8 +286,15 @@ function hesapla({ kayitKok, uygulamaKok, araKayitYolu, gercek, simdi = Date.now
   } catch {
     // Ölçüm yoksa yalnız hesapla gidilir.
   }
-  const kota = kotaDurumu(olcumler, yanitlar, simdi);
-  return { simdi, ...kota, ...paylastir(kota, yanitlar, simdi) };
+  const hafta = kotaDurumu(olcumler, yanitlar, simdi);
+  const gun = gunDurumu(hafta, olcumler, yanitlar, simdi);
+  const bes = besDurumu(olcumler, yanitlar, simdi);
+  return {
+    simdi,
+    hafta: { ...hafta, liste: paylastir(hafta, yanitlar) },
+    gun: { ...gun, liste: paylastir(gun, yanitlar) },
+    bes: { ...bes, liste: paylastir(bes, yanitlar, BES_ORAN) },
+  };
 }
 
-module.exports = { hesapla, dolar, dosyaOku, yanitlariTopla, kotaDurumu, paylastir, sirala };
+module.exports = { hesapla, dolar, dosyaOku, yanitlariTopla, kotaDurumu, gunDurumu, besDurumu, paylastir, sirala, kullanimCoz };

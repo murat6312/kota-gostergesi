@@ -27,7 +27,8 @@
   .sayi small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--ikincil); }
   .metre { height: 8px; border-radius: 4px; background: var(--iz); margin-top: 8px; overflow: hidden; }
   .metre i { display: block; height: 100%; border-radius: 4px; }
-  .aralik { display: flex; background: var(--kutu); border-radius: 8px; padding: 3px; margin: 28px 0 12px; }
+  .ozet { margin: 20px 0 4px; }
+  .aralik { display: flex; background: var(--kutu); border-radius: 8px; padding: 3px; margin: 0 0 24px; }
   .aralik button {
     flex: 1; min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--ikincil);
     font: inherit; font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s;
@@ -81,7 +82,7 @@ function gecen(t) {
   return Math.round(dk / 1440) + ' gün önce';
 }
 
-// Çubuklar üstteki kota çubuğuyla aynı ölçektedir: tam genişlik, haftalık kotanın tamamı.
+// Çubuklar üstteki çubukla aynı ölçektedir: tam genişlik, o kotanın tamamı.
 function satir(s, ilk) {
   const li = el('li', ilk ? 'ilk' : '');
   const ust = el('div', 'satir');
@@ -97,20 +98,45 @@ function satir(s, ilk) {
   return li;
 }
 
-function liste(aralik) {
-  const hepsi = D[aralik];
+const SEKME = [
+  { k: 'hafta', ad: 'Bu hafta', baslik: 'Haftalık kota', birim: ' dolu', bas: (t) => 'Son sıfırlanma: ' + gunSaat.format(t), yeni: gunSaat },
+  { k: 'gun', ad: 'Son 24 saat', baslik: 'Son 24 saatte harcanan', birim: ' haftalık kotadan', bas: (t) => 'Başlangıç: ' + gunSaat.format(t) },
+  { k: 'bes', ad: '5 saatlik kota', baslik: '5 saatlik kota', birim: ' dolu', bas: (t) => 'Başlangıç: ' + saat.format(t), yeni: saat },
+];
+
+function bolum({ k, baslik, birim, bas, yeni }) {
+  const { dolu, olculdu, yenilenme, liste, bas: baslangic } = D[k];
   const kutu = el('div');
-  const ozet = el('div', 'satir ikincil');
-  const harcanan = 'Haftalık kotadan harcanan: ' + yuzde(hepsi.reduce((n, s) => n + s.puan, 0));
-  ozet.append(
-    el('span', '', aralik === 'hafta' ? 'Son sıfırlanma: ' + gunSaat.format(D.bas) : harcanan),
-    el('span', '', 'Hesaplandı: ' + saat.format(D.simdi)),
-  );
+  const ust = el('div', 'ust');
+  ust.append(el('h1', '', baslik), el('span', 'ikincil', yenilenme ? 'Yenilenme: ' + yeni.format(yenilenme) : ''));
+  // Gerçek ölçüm hiç yoksa tahmin çok düşük çıkabilir; okunana kadar sayı yazılmaz.
+  const bekliyor = D.rakam === 'bekleniyor';
+  const belirsiz = bekliyor && !olculdu;
+  const kotaMi = k !== 'gun';
+  const sayi = el('div', 'sayi', belirsiz ? '%–' : yuzde(dolu));
+  const durum = bekliyor ? (belirsiz ? '' : ' (tahmini)') + ', gerçek rakam okunuyor…' : D.rakam === 'tahmin' || !olculdu ? ' (tahmini)' : kotaMi && dolu >= 95 ? ', bitmek üzere' : '';
+  sayi.append(el('small', '', belirsiz ? ' gerçek rakam okunuyor…' : birim + durum));
+  const metre = el('div', 'metre');
+  const ic = el('i');
+  ic.style.width = (belirsiz ? 0 : Math.min(100, dolu)) + '%';
+  ic.style.background = `var(--${kotaMi && dolu >= 95 ? 'dolu' : kotaMi && dolu >= 80 ? 'uyari' : 'vurgu'})`;
+  metre.append(ic);
+
+  kutu.append(ust, sayi, metre);
+  // Pencerenin ne zaman başladığı bilinmeden sohbet payları da yanlış çıkar.
+  if (belirsiz && k === 'bes') {
+    kutu.append(el('p', 'ikincil ozet', 'Sohbetler gerçek rakamla birlikte gelecek.'));
+    return kutu;
+  }
+
+  const ozet = el('div', 'satir ikincil ozet');
+  ozet.append(el('span', '', bas(baslangic)), el('span', '', 'Hesaplandı: ' + saat.format(D.simdi)));
   const ol = el('ol');
-  // Yarım puanın altındakiler tek satırda toplanır; en üstteki her zaman görünür.
-  const buyuk = hepsi.filter((s, i) => i === 0 || s.puan >= 0.5);
-  const kucuk = hepsi.slice(buyuk.length);
-  if (!hepsi.length) ol.append(el('li', 'ikincil', 'Bu aralıkta kullanım yok.'));
+  // Küçük paylar tek satırda toplanır; en üstteki her zaman görünür.
+  const esik = k === 'bes' ? 1 : 0.5;
+  const buyuk = liste.filter((s, i) => i === 0 || s.puan >= esik);
+  const kucuk = liste.slice(buyuk.length);
+  if (!liste.length) ol.append(el('li', 'ikincil', 'Bu aralıkta kullanım yok.'));
   buyuk.forEach((s, i) => ol.append(satir(s, i === 0)));
   if (kucuk.length) {
     const puan = kucuk.reduce((n, s) => n + s.puan, 0);
@@ -129,38 +155,25 @@ function goster(durum) {
     kok.append(el('h1', '', 'Hesaplanamadı'), el('p', 'ikincil', 'Bu yazıyı bir Claude sohbetine yapıştır: ' + D.hata));
     return;
   }
-  const ust = el('div', 'ust');
-  ust.append(el('h1', '', 'Haftalık kota'), el('span', 'ikincil', 'Yenilenme: ' + gunSaat.format(D.yenilenme)));
-  // Bu hafta hiç gerçek ölçüm yoksa tahmin çok düşük çıkabilir; okunana kadar sayı yazılmaz.
-  const belirsiz = D.rakam === 'bekleniyor' && !D.olculdu;
-  const sayi = el('div', 'sayi', belirsiz ? '%–' : yuzde(D.dolu));
-  const durumu = { bekleniyor: ' dolu (tahmini), gerçek rakam okunuyor…', gercek: D.dolu >= 95 ? ' dolu, bitmek üzere' : ' dolu', tahmin: ' dolu (tahmini)' };
-  sayi.append(el('small', '', belirsiz ? ' gerçek rakam okunuyor…' : durumu[D.rakam]));
-  const metre = el('div', 'metre');
-  const ic = el('i');
-  ic.style.width = (belirsiz ? 0 : D.dolu) + '%';
-  ic.style.background = `var(--${D.dolu >= 95 ? 'dolu' : D.dolu >= 80 ? 'uyari' : 'vurgu'})`;
-  metre.append(ic);
-
   const secim = el('div', 'aralik');
   let govde = el('div');
-  for (const [k, ad] of [['hafta', 'Bu hafta'], ['gun', 'Son 24 saat'], ['bes', 'Son 5 saat']]) {
-    const b = el('button', '', ad);
+  SEKME.forEach((s, i) => {
+    const b = el('button', '', s.ad);
     b.onclick = () => {
-      secili = [...secim.children].indexOf(b);
+      secili = i;
       for (const d of secim.children) d.setAttribute('aria-pressed', d === b);
-      const yeni = liste(k);
+      const yeni = bolum(s);
       govde.replaceWith(yeni);
       govde = yeni;
     };
     secim.append(b);
-  }
+  });
   const not = el('div', 'not ikincil');
   not.append(
     el('p', '', 'Güncel hâli için pencereyi kapatıp simgeye yeniden tıkla.'),
-    el('p', '', "Üstteki rakam Claude'un kendi sayacından okunur. Sohbet payları tahmindir, birkaç puan şaşabilir. Başka yerden harcanan yalnız \"Bu hafta\"da görünür."),
+    el('p', '', "Haftalık ve 5 saatlik yüzde Claude'un kendi sayacından okunur. Sohbet payları, \"Başka yerden\" satırı ve son 24 saat tahmindir, birkaç puan şaşabilir."),
   );
-  kok.append(ust, sayi, metre, secim, govde, not);
+  kok.append(secim, govde, not);
   secim.children[secili].click();
 }
 
