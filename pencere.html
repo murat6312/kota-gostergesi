@@ -75,6 +75,9 @@ const gunSaat = new Intl.DateTimeFormat('tr', { weekday: 'long', hour: '2-digit'
 const saat = new Intl.DateTimeFormat('tr', { hour: '2-digit', minute: '2-digit' });
 const yuzde = (n) => (n > 0 && n < 1 ? "%1'den az" : '%' + Math.round(n));
 
+// Claude kota yüzdesini yukarı yuvarlar (59,1 -> 60); üstteki sayı onunla aynı olsun.
+const kotaYuzdesi = (n) => '%' + Math.ceil(n - 1e-6);
+
 function gecen(t) {
   const dk = Math.round((D.simdi - t) / 6e4);
   if (dk < 60) return dk + ' dakika önce';
@@ -113,8 +116,8 @@ function bolum({ k, baslik, birim, bas, yeni }) {
   const bekliyor = D.rakam === 'bekleniyor';
   const belirsiz = bekliyor && !olculdu;
   const kotaMi = k !== 'gun';
-  const sayi = el('div', 'sayi', belirsiz ? '%–' : yuzde(dolu));
-  const durum = bekliyor ? (belirsiz ? '' : ' (tahmini)') + ', gerçek rakam okunuyor…' : D.rakam === 'tahmin' || !olculdu ? ' (tahmini)' : kotaMi && dolu >= 95 ? ', bitmek üzere' : '';
+  const sayi = el('div', 'sayi', belirsiz ? '%–' : kotaYuzdesi(dolu));
+  const durum = bekliyor ? (belirsiz ? '' : ' (tahmini)') + ', gerçek rakam okunuyor…' : D.rakam === 'tahmin' ? ' (tahmini), gerçek rakam okunamadı' : !olculdu ? ' (tahmini)' : kotaMi && dolu >= 95 ? ', bitmek üzere' : '';
   sayi.append(el('small', '', belirsiz ? ' gerçek rakam okunuyor…' : birim + durum));
   const metre = el('div', 'metre');
   const ic = el('i');

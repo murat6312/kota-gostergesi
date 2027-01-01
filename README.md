@@ -32,15 +32,15 @@ flowchart LR
   B --> D["hesap.js"]
   E[("Chat logs")] --> D
   F[("Chat titles, quota history")] --> D
-  H["claude /usage"] --> D
+  H["Claude Code get_usage"] --> D
   D --> G["veri/durum.js"]
   G --> C
 ```
 
 1. Each reply in the chat logs (`~/.claude/projects`) carries its token counts. They are weighted by the model's list price, because the exact quota formula is not published.
 2. Replies are counted once, even when a forked chat carries a copy of them. Helper agents count towards the chat that started them.
-3. `claude -p "/usage"` gives the real weekly and 5-hour percentages and the time the 5-hour window ends. Older readings, and those the app records (`%APPDATA%/Claude`), reveal when the counter restarted, including an extra restart in the middle of a week.
-4. Price becomes quota points at a fixed rate. Whatever the local logs cannot explain is shown as used elsewhere. For the last 24 hours that part is interpolated between readings, because nothing records when it was spent.
+3. Claude Code's `get_usage` control request gives the real weekly and 5-hour percentages and the time the 5-hour window ends. It is sent with `skip_behaviors`, because without it (and with `claude -p "/usage"`) Claude Code first reads every transcript of the last seven days, which takes minutes once the logs reach several gigabytes. The request is marked experimental, so a Claude Code update can break it; the window then says the real figure could not be read. Older readings, and those the app records (`%APPDATA%/Claude`), reveal when the counter restarted, including an extra restart in the middle of a week.
+4. Price becomes quota points at a fixed rate that belongs to the Ultra plan; after a plan change `PUAN_DOLAR` and `BES_ORAN` in `hesap.js` need a new measurement. Whatever the local logs cannot explain is shown as used elsewhere. For the last 24 hours that part is interpolated between readings, because nothing records when it was spent.
 5. Logs only grow at the end, so each run continues where the previous one stopped. The first run takes several seconds, later ones well under a second.
 
 | File | Role |

@@ -11,12 +11,14 @@ const HAFTA = 7 * GUN;
 // Haftalık kota her salı 04.00'te (Türkiye saati) yenilenir.
 const YENILENME = Date.UTC(2026, 11, 29, 1);
 
-// Kotanın bir puanı kaç dolarlık kullanıma denk geliyor (23-26 Aralık 2026 ölçümü; o günlerde
-// yılbaşı kampanyası vardı ve kullanım yarım sayılıyordu). Kampanya dışında yarısı kadardır.
-const PUAN_DOLAR = 17;
+// Kotanın bir puanı kaç dolarlık kullanıma denk geliyor: Ultra plan, yılbaşı kampanyası sürerken
+// (kullanım yarım sayılıyor; kampanya dışında yarısı kadardır). Max planda 17 ölçülmüştü
+// (23-26 Aralık 2026); Ultra'nın haftalık kotası onun iki katı. Plan değişirse yeniden ölçülmeli.
+const PUAN_DOLAR = 34;
 const KAMPANYA = [Date.UTC(2026, 11, 21, 19), Date.UTC(2027, 0, 4)];
-// 5 saatlik kota baştan sona dolunca haftalık kotadan 15 puan kadar gidiyor (22-26 Aralık 2026 ölçümü).
-const BES_ORAN = 100 / 15;
+// 5 saatlik kota baştan sona dolunca haftalık kotadan kaç puan gidiyor (Max planda 15 idi;
+// Ultra'da 5 saatlik kota dört, haftalık iki kat büyük).
+const BES_ORAN = 100 / 30;
 const puan = (t, d) => d / (t >= KAMPANYA[0] && t < KAMPANYA[1] ? PUAN_DOLAR : PUAN_DOLAR / 2);
 
 // Milyon parça başına dolar: [girdi, 5 dk yazma, 1 sa yazma, önbellekten okuma, çıktı].
@@ -257,21 +259,22 @@ function paylastir({ bas, dolu }, yanitlar, carpan = 1) {
   return liste;
 }
 
-// `claude /usage` çıktısından gerçek yüzdeler. Bitiş saati bu bilgisayarın saatiyle yazılır.
-function kullanimCoz(cikti, simdi) {
-  const hafta = /Current week \(all models\): (\d+)% used/.exec(cikti);
-  if (!hafta) return null;
-  const bes = /Current session: (\d+)% used(?:[^\n]*resets [^\n]*?(\d+)(?::(\d\d))?(am|pm))?/.exec(cikti);
-  const gercek = { yuzde: Number(hafta[1]) };
-  if (bes) gercek.bes = Number(bes[1]);
-  if (bes?.[2]) {
-    const b = new Date(simdi);
-    b.setHours((bes[2] % 12) + (bes[4] === 'pm' ? 12 : 0), Number(bes[3] || 0), 0, 0);
-    if (b <= simdi) b.setDate(b.getDate() + 1);
-    // Okunurken biten pencere ertesi güne kaymasın.
-    if (b - simdi <= 5 * SAAT) gercek.bitis = b.getTime();
+// Claude Code'un `get_usage` yanıtından gerçek yüzdeler. Yanıt daha gelmediyse undefined,
+// geldi ama yüzde yoksa null.
+function kullanimCoz(cikti) {
+  for (const satir of cikti.split('\n')) {
+    if (!satir.includes('"control_response"')) continue;
+    let r;
+    try {
+      r = JSON.parse(satir).response;
+    } catch {
+      return undefined; // satırın sonu gelmedi
+    }
+    const { seven_day: hafta, five_hour: bes } = r.response?.rate_limits || {};
+    if (!hafta) return null;
+    const yuzde = (k) => k?.utilization_precise ?? k?.utilization ?? 0;
+    return { yuzde: yuzde(hafta), bes: yuzde(bes), ...(bes?.resets_at && { bitis: Date.parse(bes.resets_at) }) };
   }
-  return gercek;
 }
 
 // gercek: o an okunan gerçek yüzdeler; yoksa son bilinenden tahmin edilir.

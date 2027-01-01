@@ -57,7 +57,7 @@ test('çatallanan sohbetin kopyası eski sohbete bir kez yazılır', () => {
   assert.deepEqual(y.map((o) => o.s.id), ['eski', 'yeni']);
 
   // Kampanyada kullanım yarım sayılır.
-  const u = { 'p/a.jsonl': { yanitlar: { k: [Date.UTC(2026, 11, 29), 17], n: [Date.UTC(2027, 0, 10), 17] } } };
+  const u = { 'p/a.jsonl': { yanitlar: { k: [Date.UTC(2026, 11, 29), 34], n: [Date.UTC(2027, 0, 10), 34] } } };
   assert.deepEqual(yanitlariTopla(u, new Map()).map((o) => o.puan), [1, 2]);
 });
 
@@ -115,7 +115,7 @@ test('24 saat: hafta eskiyse yalnız son günde harcanan sayılır', () => {
 test('5 saat: açık pencerenin başı ve gerçek yüzdesi kullanılır', () => {
   const simdi = SALI + 10 * SAAT;
   const acik = { ...olcum(9, 20), bes: 40, bitis: SALI + 12 * SAAT };
-  const b = besDurumu([acik], [yanit(8, 3), yanit(9.5, 3)], simdi);
+  const b = besDurumu([acik], [yanit(8, 3), yanit(9.5, 6)], simdi);
   assert.equal(b.bas, SALI + 7 * SAAT);
   assert.equal(Math.round(b.dolu), 60);
   assert.equal(b.yenilenme, acik.bitis);
@@ -125,13 +125,23 @@ test('5 saat: açık pencerenin başı ve gerçek yüzdesi kullanılır', () => 
   assert.deepEqual(besDurumu([{ ...olcum(10, 20), bes: 0 }], [yanit(6, 3)], simdi), { bas: simdi, dolu: 0, olculdu: true });
 });
 
-test('/usage çıktısı: yüzdeler ve pencerenin bitiş saati', () => {
-  const simdi = new Date(2026, 11, 29, 21, 30).getTime();
-  const metin = (bes) => `Current session: ${bes}\nCurrent week (all models): 29% used · resets Jan 5, 2027, 4am (X)\n`;
-  const oku = (bes) => kullanimCoz(metin(bes), simdi);
-  assert.deepEqual(oku('27% used · resets Dec 30, 12:20am (X)'), { yuzde: 29, bes: 27, bitis: new Date(2026, 11, 30, 0, 20).getTime() });
-  assert.equal(oku('27% used · resets 11pm (X)').bitis, new Date(2026, 11, 29, 23).getTime());
-  assert.deepEqual(oku('0% used'), { yuzde: 29, bes: 0 });
-  assert.deepEqual(oku('99% used · resets Dec 29, 9:30pm (X)'), { yuzde: 29, bes: 99 });
-  assert.equal(kullanimCoz('hata', simdi), null);
+test('kota: plan yükseltilince eski planın %100 ölçümü taşınmaz', () => {
+  const y = [yanit(10, 50), yanit(41, 5), yanit(60, 5)];
+  const k = kotaDurumu([olcum(40, 100), olcum(61, 30)], y, SALI + 62 * SAAT);
+  assert.equal(k.bas, SALI + 40 * SAAT);
+  assert.equal(k.dolu, 30);
+});
+
+test('gerçek yüzde: get_usage yanıtı', () => {
+  const yaz = (response) => '{"type":"system"}\n' + JSON.stringify({ type: 'control_response', response }) + '\n';
+  const metin = yaz({ subtype: 'success', response: { rate_limits: {
+    five_hour: { utilization: 24, utilization_precise: 23.2, resets_at: '2027-01-01T01:20:00+00:00' },
+    seven_day: { utilization: 59, utilization_precise: 58.9 },
+  } } });
+  assert.deepEqual(kullanimCoz(metin), { yuzde: 58.9, bes: 23.2, bitis: Date.UTC(2027, 0, 1, 1, 20) });
+  assert.equal(kullanimCoz(metin.slice(0, 120)), undefined);
+  assert.equal(kullanimCoz(''), undefined);
+  // Açık 5 saatlik pencere yok.
+  assert.deepEqual(kullanimCoz(yaz({ response: { rate_limits: { five_hour: null, seven_day: { utilization: 7 } } } })), { yuzde: 7, bes: 0 });
+  assert.equal(kullanimCoz(yaz({ subtype: 'error', error: 'x' })), null);
 });

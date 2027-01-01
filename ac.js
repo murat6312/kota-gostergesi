@@ -3,7 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { exec, spawn } = require('child_process');
+const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const { hesapla, kullanimCoz } = require('./hesap');
 
@@ -25,14 +25,30 @@ function pencereAc() {
   spawn(komut, ek, { detached: true, stdio: 'ignore' }).unref();
 }
 
-// Gerçek yüzdeleri Claude'un kendi /usage komutu verir: modele istek göndermez, kota harcamaz.
-// Bütün kayıtları taradığı için bir dakika kadar sürer.
+// Gerçek yüzdeleri Claude Code verir: modele istek göndermez, kota harcamaz.
+// skip_behaviors olmadan son yedi günün bütün kayıtlarını tarıyor, bu da dakikalar sürüyor.
 function gercekYuzde() {
   return new Promise((bitti) => {
-    const komut = 'claude -p "/usage" --no-session-persistence --safe-mode';
-    exec(komut, { cwd: veri, timeout: 150_000, windowsHide: true }, (hata, cikti) => {
-      bitti(kullanimCoz(cikti || '', Date.now()));
+    const komut = 'claude -p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --safe-mode';
+    const c = spawn(komut, { cwd: veri, shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const sure = setTimeout(() => {
+      spawn('taskkill', ['/PID', String(c.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      bitti(null);
+    }, 150_000);
+    let cikti = '';
+    c.stdout.on('data', (parca) => {
+      cikti += parca;
+      const gercek = kullanimCoz(cikti);
+      if (gercek === undefined) return;
+      bitti(gercek);
+      c.stdin.end(); // başka istek yok, kendiliğinden kapanır
     });
+    c.on('exit', () => {
+      clearTimeout(sure);
+      bitti(null);
+    });
+    c.stdin.on('error', () => {});
+    c.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'kota', request: { subtype: 'get_usage', skip_behaviors: true } }) + '\n');
   });
 }
 
